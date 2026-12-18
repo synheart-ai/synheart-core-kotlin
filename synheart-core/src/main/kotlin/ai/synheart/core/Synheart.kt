@@ -11,6 +11,7 @@ import ai.synheart.core.modules.consent.CloudConsentLogic
 import ai.synheart.core.modules.consent.ConsentModule
 import ai.synheart.core.modules.consent.ConsentStorage
 import ai.synheart.core.modules.consent.wireKey
+import org.json.JSONArray
 import org.json.JSONObject
 import ai.synheart.core.modules.interfaces.CapabilityLevel
 import ai.synheart.core.modules.interfaces.ConsentSnapshot
@@ -51,7 +52,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Synheart Core SDK - Main Entry Point
@@ -2439,7 +2442,10 @@ object Synheart {
      * Convert an epoch-millisecond timestamp to its UTC epoch-day index.
      *
      * No runtime call keys on this since runtime 0.42: daily values take the
-     * person's local date (see [srmPushWearableDaily]).
+     * person's local date (see [srmPushWearableDaily]). It is not a
+     * `wake_calendar_date` either, which is the local date: use
+     * [localEpochDay] for that. The two differ for part of every day in any
+     * zone off UTC.
      */
     fun epochDayFor(timestampMs: Long = System.currentTimeMillis()): Int =
         (timestampMs / 86_400_000L).toInt()
@@ -2581,15 +2587,47 @@ object Synheart {
     fun lastSleepScoreJson(): String? = coreRuntime?.lastSleepScoreJson()
 
     /**
-     * Attach a sleep-score result to today's longitudinal record so downstream
-     * recovery and readiness can see it. Returns true on success.
+     * Attach a batch sleep-score result for its night. It feeds the 7-night
+     * median (each night counted once, however often it is attached) and is
+     * queued for upload at once as a daily snapshot under [wakeCalendarDate]:
+     * the night's local wake date as days since 1970-01-01
+     * (`LocalDate.toEpochDay()`, or [localEpochDay]). Without it the night is
+     * counted but not queued for upload. No session or live frame is needed.
+     *
+     * Emitted frames no longer carry the sleep score (runtime 0.50.0), so keep
+     * the result of [computeSleepScore], or read [drainDailySnapshots], to
+     * show it. Attaching the same night again replaces its queued score until
+     * it is sent; once sent, the night is not sent again. After a background
+     * attach, call `Synheart.ingestion.flushIfEligible()` so the snapshot
+     * leaves before the process ends.
+     *
+     * Returns true when the runtime accepted the result. False when the SDK is
+     * not initialized, the runtime could build no pipeline (code `-1`), or the
+     * result is not one the runtime accepts (code `-2`).
      */
-    fun attachSleepScore(result: SleepScoreResult): Boolean =
-        attachSleepScoreJson(result.toJson().toString())
+    @JvmOverloads
+    fun attachSleepScore(result: SleepScoreResult, wakeCalendarDate: Int? = null): Boolean =
+        attachSleepScoreJson(CoreRuntimeBridge.sleepScoreAttachJson(result, wakeCalendarDate))
 
-    /** Raw-JSON form of [attachSleepScore]. */
+    /**
+     * Raw-JSON form of [attachSleepScore]. Include `wake_calendar_date` in
+     * [resultJson] for the night to be queued for upload.
+     */
     fun attachSleepScoreJson(resultJson: String): Boolean =
         coreRuntime?.attachSleepScoreJson(resultJson) == 0
+
+    /**
+     * The local calendar date of [timestampMs] in [zone] as days since
+     * 1970-01-01: the encoding of every `wake_calendar_date`. A night belongs
+     * to the date the person woke on, so pass the wake time. Unlike
+     * [epochDayFor], which counts UTC days, this is the person's own date in
+     * every time zone.
+     */
+    @JvmOverloads
+    fun localEpochDay(
+        timestampMs: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Int = Instant.ofEpochMilli(timestampMs).atZone(zone).toLocalDate().toEpochDay().toInt()
 
     /** Compute a recovery score from a typed input. */
     fun computeRecoveryScore(input: RecoveryScoreInput): RecoveryScoreResult? =
@@ -2614,6 +2652,91 @@ object Synheart {
     /** Clear today's pinned recovery score. Returns true on success. */
     fun clearRecoveryScoreToday(): Boolean =
         coreRuntime?.clearRecoveryScoreToday() == 0
+
+    // ── Uploading daily scores ─────────────────────────────────────────
+    //
+    // The compute calls are stateless: the score stays on the device. The
+    // attach calls queue it for upload at once as a daily snapshot of its
+    // own, under a `daily` window spanning its local day (runtime 0.50.0). No
+    // session or emitted window is needed, and frames no longer carry these
+    // scores. Attaching a day again replaces its queued score until it is
+    // sent, and a sent day is not sent again. After a background attach,
+    // flush (`Synheart.ingestion.flushIfEligible()`). Keep the returned
+    // result, or drain the snapshots ([drainDailySnapshots]), to show it.
+
+    /**
+     * Whether the runtime can queue a Recovery Score for upload
+     * ([attachRecoveryScore]). False without a runtime, or on one built
+     * without the physiological feature set.
+     */
+    val attachRecoveryScoreAvailable: Boolean
+        get() = coreRuntime?.attachRecoveryScoreJsonAvailable ?: false
+
+    /** Whether the runtime can queue a Readiness Score for upload ([attachReadinessScore]). */
+    val attachReadinessScoreAvailable: Boolean
+        get() = coreRuntime?.attachReadinessScoreJsonAvailable ?: false
+
+    /**
+     * Compute the Recovery Score for the night in [input]
+     * ([RecoveryScoreInput.tonight]'s `wakeCalendarDate`) and queue it for
+     * upload as that day's daily snapshot. Returns the same result
+     * [computeRecoveryScore] would.
+     *
+     * Null when the runtime isn't ready or can't queue it (see
+     * [attachRecoveryScoreAvailable]), or when the night has no overnight
+     * HR/HRV and the score abstains. Does not feed personalization; that is
+     * [attachRecoveryScoreToday].
+     */
+    fun attachRecoveryScore(input: RecoveryScoreInput): RecoveryScoreResult? =
+        coreRuntime?.attachRecoveryScoreJson(input.toJsonString())
+            ?.takeIf { it.isNotEmpty() && it != "null" }
+            ?.let { runCatching { RecoveryScoreResult.fromJsonString(it) }.getOrNull() }
+
+    /**
+     * Compute the Readiness Score for the day in [input]
+     * ([ReadinessScoreInput.wakeCalendarDate], today when null) and queue it
+     * for upload as that day's daily snapshot. Returns the same result
+     * [computeReadinessScore] would, or null when the runtime isn't ready or
+     * can't queue it (see [attachReadinessScoreAvailable]).
+     */
+    fun attachReadinessScore(input: ReadinessScoreInput): ReadinessScoreResult? =
+        coreRuntime?.attachReadinessScoreJson(input.toJsonString())
+            ?.takeIf { it.isNotEmpty() && it != "null" }
+            ?.let { runCatching { ReadinessScoreResult.fromJsonString(it) }.getOrNull() }
+
+    /**
+     * Whether the runtime can hand over its daily snapshots
+     * ([drainDailySnapshots], runtime 0.51.0 and later).
+     */
+    val drainDailySnapshotsAvailable: Boolean
+        get() = coreRuntime?.drainDailySnapshotsAvailable ?: false
+
+    /**
+     * Every daily snapshot built since the last call, oldest first.
+     *
+     * Each sleep, recovery and readiness attach, and each closed day's strain,
+     * builds an HSI snapshot carrying that one score under a `daily` window
+     * spanning its local day (`meta.snapshot_type` `DAILY`). No frame, state
+     * stream, local timeline or space share carries it: this is how a host
+     * keeps daily scores in its own history. They are the same documents the
+     * upload queue receives, whether or not upload is set up or cloud upload
+     * consent granted.
+     *
+     * A snapshot's `meta.ids.hsi_id` is fixed by the person, the score and the
+     * day, so store them by that id: attaching a day again yields the same id,
+     * which replaces the earlier copy. Drain after each attach, or once after
+     * a backfill. The runtime holds at most 512 in memory (the oldest dropped
+     * past that); a local data wipe, a subject change or a logout discards
+     * undrained ones.
+     *
+     * Empty when there is none, the SDK is not initialized, or the runtime
+     * predates the call (see [drainDailySnapshotsAvailable]).
+     */
+    fun drainDailySnapshots(): List<JSONObject> {
+        val json = coreRuntime?.drainDailySnapshotsJson() ?: return emptyList()
+        val array = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    }
 
     /** Compute a readiness score from a typed input. */
     fun computeReadinessScore(input: ReadinessScoreInput): ReadinessScoreResult? =

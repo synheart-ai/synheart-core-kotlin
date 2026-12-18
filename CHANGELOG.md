@@ -7,6 +7,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Requires runtime 0.50.0 or newer; written against 0.51.0. Install it with
+`synheart install runtime --version 0.51.0`.
+
+### Fixed
+
+- **Daily scores reach the cloud on runtime 0.50 and later.** From 0.50 the
+  runtime no longer puts the sleep, recovery and readiness scores on emitted
+  frames; it queues each one for upload as its own daily snapshot, and only
+  when the attach call names the day. This SDK could not name it and had no
+  recovery or readiness upload at all, so on 0.50+ no daily score left the
+  device.
+- **The runtime minimum is 0.50.0** (it was 0.45.0). Earlier runtimes upload
+  a daily score only on an emitted frame, which this SDK no longer arranges.
+  0.49 reports the same ABI as 0.50, so the version decides: it is refused
+  at load.
+- `Baselines`' local 7-night ring keeps one entry per night, in day order,
+  whatever order nights arrive in. Caching a night again (a re-pull after a
+  relaunch, a corrected score) replaces its entry instead of counting it
+  twice, as the runtime does.
+
+### Added
+
+- `Synheart.attachSleepScore(result, wakeCalendarDate)`: the optional
+  `wakeCalendarDate` is the night's local wake date as days since 1970-01-01.
+  With it the night is queued for upload as that day's snapshot; without it
+  the night is counted in the 7-night median but not uploaded. The return
+  stays `Boolean` (`false` without a runtime, with no pipeline, or for a
+  result the runtime does not accept). `attachSleepScoreJson` uploads only
+  when the JSON carries `wake_calendar_date`.
+- `Synheart.attachRecoveryScore(input)` and
+  `Synheart.attachReadinessScore(input)` compute the score as the compute
+  calls do and queue it for upload as its day's snapshot (the night's
+  `wakeCalendarDate` for recovery). Check `attachRecoveryScoreAvailable` /
+  `attachReadinessScoreAvailable`; a runtime built without the physiological
+  feature set returns null. `attachRecoveryScoreToday` still only feeds
+  personalization.
+- `ReadinessScoreInput.wakeCalendarDate` names the day a Readiness Score is
+  for. Without it the runtime files the score under today, so pass it for any
+  other day, such as in a backfill.
+- `Synheart.drainDailySnapshots()` returns every daily snapshot built since
+  the last call, oldest first, for hosts that keep daily scores in their own
+  history (runtime 0.51.0; `drainDailySnapshotsAvailable` says whether the
+  runtime has it). Store them by `meta.ids.hsi_id`: a day attached again keeps
+  its id.
+- `Synheart.localEpochDay(timestampMs, zone)`: the local calendar date as days
+  since 1970-01-01, the `wake_calendar_date` encoding. `epochDayFor` counts
+  UTC days and is not a wake date.
+- `Baselines.cacheSleepScore` takes an optional `wakeCalendarDate` that keys
+  the night in the ring. `Baselines.exportRecoveryStateJson()` /
+  `loadRecoveryStateJson()` save and restore the ring with each entry's day
+  (`recent_sleep_score_ring_days`), so a relaunch replaces a night instead of
+  counting it twice; a ring saved without days loads as nights of unknown
+  day, the first to go. After `reset()` the exported ring is empty.
+- `mobileHostAbiSupport` lists `attachRecoveryScore`, `attachReadinessScore`
+  and `drainDailySnapshots`.
+
+### Changed
+
+- After a background attach, call `Synheart.ingestion.flushIfEligible()` so the
+  snapshot leaves before the process ends; no session or emitted frame is
+  needed.
+- `HSIAxes.sleep` is null on runtime 0.50 and later: frames no longer carry
+  the Sleep Score. Read it from the compute result or from
+  `drainDailySnapshots()`.
+
 ## [0.8.1] - 2026-11-17
 
 Requires runtime 0.45.0 or newer (C ABI 4.2), as 0.8.0 does.

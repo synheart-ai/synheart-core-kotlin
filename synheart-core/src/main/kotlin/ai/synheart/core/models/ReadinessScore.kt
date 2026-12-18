@@ -124,6 +124,14 @@ data class ReadinessScoreInput(
      * `0.30` the baseline counts as immature.
      */
     val baselineMaturity: Double = 0.0,
+    /**
+     * The day this score is for: the local wake date as days since
+     * 1970-01-01, the same value as the night's `wakeCalendarDate`. The
+     * attach call files the uploaded snapshot under it (runtime 0.50.0); null
+     * means today. Pass it whenever the day isn't today, such as in a
+     * backfill, or the score lands under the wrong day.
+     */
+    val wakeCalendarDate: Int? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("recovery_score", recoveryScore.coerceIn(0, 100))
@@ -135,6 +143,7 @@ data class ReadinessScoreInput(
             "baseline_maturity",
             if (baselineMaturity.isFinite()) baselineMaturity.coerceIn(0.0, 1.0) else 0.0,
         )
+        if (wakeCalendarDate != null) put("wake_calendar_date", wakeCalendarDate)
     }
 
     fun toJsonString(): String = toJson().toString()

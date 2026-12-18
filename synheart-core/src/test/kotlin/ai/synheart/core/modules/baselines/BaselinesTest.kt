@@ -185,4 +185,106 @@ class BaselinesTest {
         // Last emission carries all 3 scores in the ring.
         assertEquals(listOf(70, 75, 80), collected.last().recentSleepScores)
     }
+
+    // ── The local 7-night ring ──────────────────────────────────────
+
+    private data class Exported(val ring: List<Int>, val days: List<Int>)
+
+    private fun exported(b: Baselines): Exported {
+        val m = JSONObject(b.exportRecoveryStateJson())
+        val ring = m.getJSONArray("recent_sleep_score_ring")
+        val days = m.getJSONArray("recent_sleep_score_ring_days")
+        return Exported(
+            (0 until ring.length()).map { ring.getInt(it) },
+            (0 until days.length()).map { days.getInt(it) },
+        )
+    }
+
+    @Test
+    fun `a night cached again replaces its score instead of adding one`() {
+        val b = Baselines()
+        b.cacheSleepScore(sleepScore(70), wakeCalendarDate = 100)
+        b.cacheSleepScore(sleepScore(80), wakeCalendarDate = 101)
+        // A relaunch re-pulls and caches both nights again.
+        b.cacheSleepScore(sleepScore(70), wakeCalendarDate = 100)
+        b.cacheSleepScore(sleepScore(82), wakeCalendarDate = 101)
+
+        assertEquals(Exported(listOf(70, 82), listOf(100, 101)), exported(b))
+        assertEquals(2, b.current().nightsLoggedCount)
+    }
+
+    @Test
+    fun `nights are kept in day order whatever order they arrive in`() {
+        val b = Baselines()
+        // A backfill that delivers the newest night first.
+        for (day in listOf(105, 104, 103, 102, 101, 100, 99, 98, 97)) {
+            b.cacheSleepScore(sleepScore(day - 30), wakeCalendarDate = day)
+        }
+        assertEquals(
+            Exported(listOf(69, 70, 71, 72, 73, 74, 75), listOf(99, 100, 101, 102, 103, 104, 105)),
+            exported(b),
+        )
+        assertEquals(listOf(69, 70, 71, 72, 73, 74, 75), b.current().recentSleepScores)
+    }
+
+    @Test
+    fun `the saved day tags come back after a relaunch`() {
+        val before = Baselines()
+        before.cacheSleepScore(sleepScore(70), source = "whoop", wakeCalendarDate = 100)
+        before.cacheSleepScore(sleepScore(80), wakeCalendarDate = 101)
+        val saved = before.exportRecoveryStateJson()
+
+        val after = Baselines()
+        after.loadRecoveryStateJson(saved)
+        assertEquals("whoop", after.lastSource)
+        after.cacheSleepScore(sleepScore(81), wakeCalendarDate = 101)
+
+        assertEquals(Exported(listOf(70, 81), listOf(100, 101)), exported(after))
+    }
+
+    @Test
+    fun `nights cached before the load are kept over saved ones`() {
+        val saved = Baselines().apply {
+            cacheSleepScore(sleepScore(70), wakeCalendarDate = 100)
+            cacheSleepScore(sleepScore(80), wakeCalendarDate = 101)
+        }.exportRecoveryStateJson()
+
+        val b = Baselines()
+        b.cacheSleepScore(sleepScore(85), wakeCalendarDate = 101)
+        b.cacheSleepScore(sleepScore(60), wakeCalendarDate = 102)
+        b.loadRecoveryStateJson(saved)
+
+        assertEquals(Exported(listOf(70, 85, 60), listOf(100, 101, 102)), exported(b))
+    }
+
+    @Test
+    fun `a ring saved without days is replaced as dated nights arrive`() {
+        val b = Baselines()
+        b.loadRecoveryStateJson("""{"recent_sleep_score_ring": [60, 61, 62, 63, 64, 65, 66]}""")
+        assertEquals(List(7) { -1 }, exported(b).days)
+
+        for (day in 200 until 207) b.cacheSleepScore(sleepScore(day - 130), wakeCalendarDate = day)
+
+        assertEquals(
+            Exported(listOf(70, 71, 72, 73, 74, 75, 76), listOf(200, 201, 202, 203, 204, 205, 206)),
+            exported(b),
+        )
+    }
+
+    @Test
+    fun `reset drops the ring from the saved state`() {
+        val b = Baselines()
+        b.cacheSleepScore(sleepScore(70), source = "garmin", wakeCalendarDate = 100)
+        b.reset()
+        assertEquals(Exported(emptyList(), emptyList()), exported(b))
+        assertTrue(JSONObject(b.exportRecoveryStateJson()).isNull("last_sleep_source"))
+    }
+
+    @Test
+    fun `malformed saved state is ignored`() {
+        val b = Baselines()
+        b.cacheSleepScore(sleepScore(70), wakeCalendarDate = 100)
+        b.loadRecoveryStateJson("not json")
+        assertEquals(Exported(listOf(70), listOf(100)), exported(b))
+    }
 }

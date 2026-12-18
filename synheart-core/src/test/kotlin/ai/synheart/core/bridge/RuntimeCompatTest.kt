@@ -32,8 +32,8 @@ class RuntimeCompatTest {
 
     @Test
     fun `check refuses TOO_OLD below the minimum`() {
-        // 0.44.0 is the last ABI 4.1 release.
-        for (v in listOf("0.43.0", "0.44.0")) {
+        // 0.44.0 is the last ABI 4.1 release; 0.49 predates daily snapshots.
+        for (v in listOf("0.43.0", "0.44.0", "0.45.0", "0.49.3")) {
             val r = RuntimeCompat.check(JSONObject().put("core_runtime", v))
             assertEquals(v, RuntimeCompatStatus.TOO_OLD, r.status)
             assertFalse(v, r.isAcceptable)
@@ -58,7 +58,7 @@ class RuntimeCompatTest {
         // 2.x and 3.x are refused too: ABI 4.0 re-signed every sample push.
         // 4.0 and 4.1 because the daily score inputs changed in 4.2.
         for (abi in listOf("0.9", "2.1", "3.5", "4.0", "4.1", "5.0")) {
-            val r = RuntimeCompat.check(JSONObject().put("core_runtime", "0.45.0").put("abi", abi))
+            val r = RuntimeCompat.check(JSONObject().put("core_runtime", "0.50.0").put("abi", abi))
             assertEquals(abi, RuntimeCompatStatus.INCOMPATIBLE_ABI, r.status)
             assertFalse(r.isAcceptable)
             assertTrue(r.message.contains(RuntimeCompat.INSTALL_COMMAND))
@@ -67,11 +67,29 @@ class RuntimeCompatTest {
 
     @Test
     fun `check accepts ABI 4_2 and newer minors`() {
-        for (abi in listOf("4.2", "4.3")) {
-            val r = RuntimeCompat.check(JSONObject().put("core_runtime", "0.45.0").put("abi", abi))
+        for (abi in listOf("4.2", "4.3", "4.5")) {
+            val r = RuntimeCompat.check(JSONObject().put("core_runtime", "0.50.0").put("abi", abi))
             assertTrue(abi, r.isAcceptable)
             assertEquals(abi, r.abi)
         }
+    }
+
+    @Test
+    fun `0_49 is refused although it reports the same ABI as 0_50`() {
+        // From 0.50 each day's score is its own snapshot and the upload queue
+        // is kept per app; the ABI (4.5) does not tell the two apart.
+        val old = RuntimeCompat.check(JSONObject().put("core_runtime", "0.49.3").put("abi", "4.5"))
+        assertEquals(RuntimeCompatStatus.TOO_OLD, old.status)
+        assertFalse(old.isAcceptable)
+        val min = RuntimeCompat.check(JSONObject().put("core_runtime", "0.50.0").put("abi", "4.5"))
+        assertEquals(RuntimeCompatStatus.OLDER, min.status)
+        assertTrue(min.isAcceptable)
+    }
+
+    @Test
+    fun `the bounds are runtime 0_50_0 and 0_51_0`() {
+        assertEquals("0.50.0", RuntimeCompat.MINIMUM)
+        assertEquals("0.51.0", RuntimeCompat.WRITTEN_AGAINST)
     }
 
     @Test

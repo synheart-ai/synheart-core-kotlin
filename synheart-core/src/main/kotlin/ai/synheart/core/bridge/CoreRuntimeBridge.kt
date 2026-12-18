@@ -3,6 +3,7 @@ package ai.synheart.core.bridge
 import ai.synheart.core.SynheartLogger
 import ai.synheart.core.config.SynheartNativeError
 import ai.synheart.core.config.unwrapSyncEnvelope
+import ai.synheart.core.models.SleepScoreResult
 import com.sun.jna.NativeLibrary
 import com.sun.jna.NativeLong
 import com.sun.jna.Pointer
@@ -53,6 +54,18 @@ class CoreRuntimeBridge private constructor(private var handle: Pointer?) {
         @JvmStatic
         fun utcOffsetMinAt(tsMs: Long): Int =
             (java.util.TimeZone.getDefault().getOffset(tsMs) / 60_000).coerceIn(-840, 840)
+
+        /**
+         * The JSON [attachSleepScoreJson] receives for [result]: the runtime's
+         * `SleepScoreResult` wire format, plus `wake_calendar_date` when
+         * [wakeCalendarDate] is given. The runtime counts a night without it
+         * but does not queue it for upload.
+         */
+        @JvmStatic
+        fun sleepScoreAttachJson(result: SleepScoreResult, wakeCalendarDate: Int? = null): String =
+            result.toJson().apply {
+                if (wakeCalendarDate != null) put("wake_calendar_date", wakeCalendarDate)
+            }.toString()
 
         /** Default `env_filter` when [initLogging] is called with a null/empty filter. */
         var defaultLogEnvFilter: String = "info"
@@ -673,6 +686,9 @@ class CoreRuntimeBridge private constructor(private var handle: Pointer?) {
             "configId" to hasSymbol("synheart_core_config_id"),
             "lastHsv" to hasSymbol("synheart_core_last_hsv"),
             "attachStrainScore" to hasSymbol("synheart_core_attach_strain_score_json"),
+            "attachRecoveryScore" to hasSymbol("synheart_core_attach_recovery_score_json"),
+            "attachReadinessScore" to hasSymbol("synheart_core_attach_readiness_score_json"),
+            "drainDailySnapshots" to hasSymbol("synheart_core_drain_daily_snapshots"),
             "pushWristAccel" to hasSymbol("synheart_core_push_wrist_accel"),
             "pushWornAccel" to hasSymbol("synheart_core_push_worn_accel"),
         )
@@ -1569,7 +1585,12 @@ class CoreRuntimeBridge private constructor(private var handle: Pointer?) {
         readAndFreeString(lib.synheart_core_last_sleep_score_json(requireHandle()))
     }
 
-    /** Attach a sleep-score result to today's longitudinal record. Returns the raw code. */
+    /**
+     * Attach a sleep-score result for its night. Returns the raw code: `0`
+     * success, `-1` no pipeline, `-2` a result the runtime does not accept (or
+     * the symbol is absent). The night is queued for upload only when
+     * [resultJson] carries `wake_calendar_date`; see [sleepScoreAttachJson].
+     */
     fun attachSleepScoreJson(resultJson: String): Int = soft("attach_sleep_score_json", -2) {
         lib.synheart_core_attach_sleep_score_json(requireHandle(), resultJson)
     }
@@ -1630,6 +1651,46 @@ class CoreRuntimeBridge private constructor(private var handle: Pointer?) {
             )
         }
 
+    /** Whether the runtime can compute and queue a Recovery Score ([attachRecoveryScoreJson]). */
+    val attachRecoveryScoreJsonAvailable: Boolean
+        get() = hasSymbol("synheart_core_attach_recovery_score_json")
+
+    /** Whether the runtime can compute and queue a Readiness Score ([attachReadinessScoreJson]). */
+    val attachReadinessScoreJsonAvailable: Boolean
+        get() = hasSymbol("synheart_core_attach_readiness_score_json")
+
+    /**
+     * Compute a daily Recovery Score from [inputJson] and queue it for upload
+     * as its night's daily snapshot (`wake_calendar_date` of the input's
+     * night). Returns the `RecoveryScoreResult` JSON, the same value
+     * [recoveryScoreComputeJson] returns.
+     *
+     * Null when the runtime lacks the symbol (see
+     * [attachRecoveryScoreJsonAvailable]), when the input does not parse, or
+     * when the night has no overnight HR/HRV and the score abstains. Distinct
+     * from [attachRecoveryScoreToday], which only feeds personalization.
+     */
+    fun attachRecoveryScoreJson(inputJson: String): String? =
+        soft("attach_recovery_score_json", null) {
+            readAndFreeString(
+                lib.synheart_core_attach_recovery_score_json(requireHandle(), inputJson),
+            )
+        }
+
+    /**
+     * Compute a daily Readiness Score from [inputJson] and queue it for upload
+     * as the daily snapshot of the input's `wake_calendar_date` (today when
+     * absent). Returns the `ReadinessScoreResult` JSON, or null when the
+     * runtime lacks the symbol (see [attachReadinessScoreJsonAvailable]) or
+     * the input does not parse.
+     */
+    fun attachReadinessScoreJson(inputJson: String): String? =
+        soft("attach_readiness_score_json", null) {
+            readAndFreeString(
+                lib.synheart_core_attach_readiness_score_json(requireHandle(), inputJson),
+            )
+        }
+
     // ------------------------------------------------------------------ //
     // Cloud upload queue + HSI history                                    //
     // ------------------------------------------------------------------ //
@@ -1646,6 +1707,21 @@ class CoreRuntimeBridge private constructor(private var handle: Pointer?) {
     /** Flush pending uploads. Returns result JSON or null. */
     fun flushUploads(): String? =
         readAndFreeString(lib.synheart_core_flush_uploads(requireHandle()))
+
+    /** Whether the runtime can hand over its daily snapshots (runtime 0.51.0). */
+    val drainDailySnapshotsAvailable: Boolean
+        get() = hasSymbol("synheart_core_drain_daily_snapshots")
+
+    /**
+     * Every daily snapshot the runtime built since the last call, oldest
+     * first, as a JSON array: the HSI documents the upload queue receives for
+     * each attached sleep, recovery, readiness and closed-day strain score.
+     * Null when there is none or the runtime predates the call. A null return
+     * from the runtime means "none", not a failure.
+     */
+    fun drainDailySnapshotsJson(): String? = soft("drain_daily_snapshots", null) {
+        readAndFreeString(lib.synheart_core_drain_daily_snapshots(requireHandle()))
+    }
 
     /** Wall-clock ms of the last successful ingest, or null when there has been none. */
     fun lastIngestSuccessAtMs(): Long? = soft("last_ingest_success_at_ms", null) {

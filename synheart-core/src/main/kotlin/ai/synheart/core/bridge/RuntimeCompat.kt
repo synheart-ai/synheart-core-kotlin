@@ -22,15 +22,19 @@ object RuntimeCompat {
      * new symbol or a moved shape, or once they are verified on a newer
      * release.
      */
-    const val WRITTEN_AGAINST: String = "0.46.0"
+    const val WRITTEN_AGAINST: String = "0.51.0"
 
     /**
      * Oldest runtime the bindings are known to load and behave on. Below this
      * the SDK refuses to initialise rather than run with entrypoints that no
-     * longer mean what the code assumes. `0.45.0` is the first release on C
-     * ABI 4.2, which these bindings require.
+     * longer mean what the code assumes. `0.50.0` because from it each day's
+     * score leaves as its own daily snapshot, queued by the attach call that
+     * names the day, and the upload queue and consent token are kept per
+     * `app_id`. Earlier runtimes upload a daily score only on an emitted frame,
+     * which these bindings no longer arrange. 0.49 reports the same ABI (4.5)
+     * as 0.50, so the version decides.
      */
-    const val MINIMUM: String = "0.45.0"
+    const val MINIMUM: String = "0.50.0"
 
     /**
      * The C ABI this SDK requires, as `MAJOR.MINOR`. The runtime bumps MAJOR on
@@ -171,8 +175,8 @@ enum class RuntimeCompatStatus {
     OLDER,
 
     /**
-     * Below [RuntimeCompat.MINIMUM] on a runtime that reports no ABI;
-     * initialisation is refused.
+     * Below [RuntimeCompat.MINIMUM], whatever ABI it reports (a release can
+     * share its ABI with the next one); initialisation is refused.
      */
     TOO_OLD,
 

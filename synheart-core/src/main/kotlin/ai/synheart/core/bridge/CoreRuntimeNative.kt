@@ -707,7 +707,12 @@ interface CoreRuntimeNative : Library {
     /** Last computed sleep score as JSON, or null. Caller frees. */
     fun synheart_core_last_sleep_score_json(handle: Pointer?): Pointer?
 
-    /** Attach a sleep-score result to today's longitudinal record. Returns 0 on success. */
+    /**
+     * Attach a sleep-score result for its night: it feeds the 7-night median,
+     * and with a `wake_calendar_date` in the JSON it is queued for upload as
+     * that day's daily snapshot. Returns 0 on success, -1 with no pipeline,
+     * -2 for a result the runtime does not accept.
+     */
     fun synheart_core_attach_sleep_score_json(handle: Pointer?, result_json: String?): Int
 
     /** Compute a recovery score from a typed input JSON. Caller frees. */
@@ -725,6 +730,18 @@ interface CoreRuntimeNative : Library {
 
     /** Clear today's pinned recovery score. Returns 0 on success. */
     fun synheart_core_clear_recovery_score_today(handle: Pointer?): Int
+
+    // Compute AND queue a daily score for upload as its day's snapshot. They
+    // take the *input* JSON, not a result: recomputing is the runtime's only
+    // lossless path. Built only into runtimes with the physiological feature
+    // set, hence optional; JNA raises UnsatisfiedLinkError at the call site,
+    // which CoreRuntimeBridge absorbs.
+
+    /** Compute a Recovery Score and queue it for upload. Result JSON, or null. Caller frees. */
+    fun synheart_core_attach_recovery_score_json(handle: Pointer?, input_json: String?): Pointer?
+
+    /** Compute a Readiness Score and queue it for upload. Result JSON, or null. Caller frees. */
+    fun synheart_core_attach_readiness_score_json(handle: Pointer?, input_json: String?): Pointer?
 
     /** Compute a readiness score from a typed input JSON. Caller frees. */
     fun synheart_core_readiness_score_compute_json(handle: Pointer?, input_json: String?): Pointer?
@@ -748,6 +765,13 @@ interface CoreRuntimeNative : Library {
 
     /** Flush pending uploads. Returns result JSON or null. */
     fun synheart_core_flush_uploads(handle: Pointer?): Pointer?
+
+    /**
+     * Every daily snapshot built since the last call, oldest first, as a JSON
+     * array; null when there is none. C ABI 4.6 (runtime 0.51.0); optional.
+     * Caller frees.
+     */
+    fun synheart_core_drain_daily_snapshots(handle: Pointer?): Pointer?
 
     /** Wall-clock ms of the last successful ingest, or 0. */
     fun synheart_core_last_ingest_success_at_ms(handle: Pointer?): Long
