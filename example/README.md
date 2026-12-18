@@ -49,7 +49,8 @@ only half of a pair.
 
 ## Prerequisites
 
-The native runtime installed into this directory:
+The native runtime installed into this directory. The SDK needs runtime 0.50.0
+or newer:
 
 ```bash
 # Install the CLI once.
@@ -57,7 +58,7 @@ curl -fsSL https://synheart.sh/install | sh
 synheart login
 
 # Run from this directory (example/).
-synheart install runtime
+synheart install runtime --version 0.51.0
 ```
 
 `synheart install runtime` places the `.so` files at
@@ -138,7 +139,7 @@ The UI is Jetpack Compose; the four tabs mirror the lifecycle order.
   symbols failed to resolve. The list only names symbols something already
   tried to use, so an empty list means "nothing has failed yet", not "the
   runtime exports everything". The screen says so.
-- **Daily scores and their baselines** (runtime 0.45+) — the Runtime tab's
+- **Daily scores and their baselines** (runtime 0.50+) — the Runtime tab's
   Daily scores card scores a night the person reports, the way a host runs its
   nightly loop: read `dailySleepBaselines()`, score the night with them and its
   midpoint, then push the night's values with `srmPushWearableDaily` and
