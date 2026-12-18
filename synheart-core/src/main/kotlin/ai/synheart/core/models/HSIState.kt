@@ -14,6 +14,11 @@ data class HSIAxes(
     val focus: HSIAxisValue? = null,
     val arousal: HSIAxisValue? = null,
     val capacity: HSIAxisValue? = null,
+    /**
+     * Null on runtime 0.50.0 and later: frames no longer carry the Sleep
+     * Score. Read it from the compute result or from
+     * `Synheart.drainDailySnapshots()`. Kept for frames from older producers.
+     */
     val sleep: HSIAxisValue? = null,
     /**
      * Multimodal stress reading (motion-gated autonomic primary fused with a

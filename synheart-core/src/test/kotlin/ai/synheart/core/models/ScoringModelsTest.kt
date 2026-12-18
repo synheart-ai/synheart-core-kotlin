@@ -174,6 +174,13 @@ class ScoringModelsTest {
     }
 
     @Test
+    fun `ReadinessScoreInput sends its day only when given`() {
+        val dated = ReadinessScoreInput(70, 70, wakeCalendarDate = 20797).toJson()
+        assertEquals(20797, dated.getInt("wake_calendar_date"))
+        assertFalse(ReadinessScoreInput(70, 70).toJson().has("wake_calendar_date"))
+    }
+
+    @Test
     fun `ReadinessScoreInput clamps scores and maturity`() {
         val json = ReadinessScoreInput(
             recoveryScore = 140,

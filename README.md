@@ -1,6 +1,6 @@
 # Synheart Core SDK — Kotlin
 
-[![Version](https://img.shields.io/badge/version-0.8.1-blue.svg)](https://github.com/synheart-ai/synheart-core-kotlin)
+[![Version](https://img.shields.io/badge/version-0.9.0-blue.svg)](https://github.com/synheart-ai/synheart-core-kotlin)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9%2B-7F52FF.svg)](https://kotlinlang.org)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
@@ -235,7 +235,7 @@ Synheart.onHSIUpdate (raw JSON) / Synheart.onStateUpdate (typed)
 
 ```gradle
 dependencies {
-    implementation 'ai.synheart:synheart-core:0.8.1'
+    implementation 'ai.synheart:synheart-core:0.9.0'
 }
 ```
 
@@ -490,9 +490,12 @@ directory, and attested device identity), use [`SynheartInstance`](#secondary-ru
 
 | Method | Description |
 |--------|-------------|
-| `computeSleepScore(input)` / `attachSleepScore(result)` | Batch sleep scorer |
-| `computeRecoveryScore(input)` / `attachRecoveryScoreToday(score)` | Daily recovery |
-| `computeReadinessScore(input)` | Recovery + Sleep + overnight HR/HRV against the baselines |
+| `computeSleepScore(input)` / `attachSleepScore(result, wakeCalendarDate)` | Batch sleep scorer; the attach counts the night in the 7-night median and queues it for upload under its local wake date |
+| `computeRecoveryScore(input)` / `attachRecoveryScore(input)` | Daily recovery; the attach also queues it for upload under its night's date |
+| `attachRecoveryScoreToday(score)` | Feed today's recovery to personalization (no upload) |
+| `computeReadinessScore(input)` / `attachReadinessScore(input)` | Recovery + Sleep + overnight HR/HRV against the baselines; the attach also queues it for upload under `wakeCalendarDate` |
+| `drainDailySnapshots()` | Every daily score snapshot built since the last call, for a host that keeps its own history (runtime 0.51+) |
+| `localEpochDay(timestampMs)` | The local date as days since 1970-01-01: the `wake_calendar_date` encoding |
 | `wearableReference()` | What "normal" currently means for this user |
 | `dailyBaselineRefs()` / `dailySleepBaselines()` | The daily scores' personal baselines (runtime 0.45+), read after `srmRefreshWearableReference()` |
 | `baselineSnapshots` | Typed per-kind snapshot facade (`BaselineSnapshots`) |
@@ -518,6 +521,13 @@ directory, and attested device identity), use [`SynheartInstance`](#secondary-ru
   heart-rate figure as both `cardiac.overnight_hr_bpm` and
   `cardiac.resting_hr_bpm` unless the source has its own resting HR, and push
   `sleep.midpoint_h` only for a night with a start and end time.
+- **Each day's score is uploaded as its own snapshot** (0.50+). The sleep,
+  recovery and readiness attaches queue the score at once as a daily
+  snapshot under its local day; frames no longer carry these scores. Pass the
+  night's local wake date (`LocalDate.toEpochDay()`) to `attachSleepScore`
+  and on `ReadinessScoreInput.wakeCalendarDate`: a sleep result without it is
+  counted but not uploaded. After a background attach, call
+  `Synheart.ingestion.flushIfEligible()`.
 - **The engine closes days itself.** There is no `rollDay`. Attach Strain
   before local midnight with `attachStrainScore()`, or after it with
   `attachClosedDayStrain()`.
@@ -589,7 +599,7 @@ directory, and attested device identity), use [`SynheartInstance`](#secondary-ru
 | Method | Description |
 |--------|-------------|
 | `runtimeVersion` / `buildInfo()` | The **native runtime's** version / build metadata |
-| `runtimeCompatibility` | Runtime gate result: the loaded runtime's ABI against `RuntimeCompat.abiRange` (4.x) and its version against `WRITTEN_AGAINST` (0.46.0) and `MINIMUM` (0.45.0); `initialize` throws `SynheartRuntimeException` when it is not acceptable |
+| `runtimeCompatibility` | Runtime gate result: the loaded runtime's ABI against `RuntimeCompat.abiRange` (4.x) and its version against `WRITTEN_AGAINST` (0.51.0) and `MINIMUM` (0.50.0); `initialize` throws `SynheartRuntimeException` when it is not acceptable |
 | `runtimeError` | Why the runtime is unavailable (not installed, wrong architecture, failed to load), or null; its `installCommand` is the fix |
 | `lastNativeError` | Structured error from the most recent runtime call (`code`, `message`, `retryable`, `ownerKind`, `recoveryKind`, `recoveryCall`, `reason`, `argument`, `hint`, `op`, `errorId`, `report`), or null when it succeeded |
 | `SYNHEART_CORE_VERSION` | This Kotlin SDK's own version |
@@ -974,7 +984,7 @@ The SDK loads a native runtime (`libsynheart_core_runtime.so`) over JNA. It is
 provision it with the CLI:
 
 ```bash
-synheart install runtime --version 0.46.0
+synheart install runtime --version 0.51.0
 ```
 
 That writes the binaries to `<your-app-module>/synheart/vendor/runtime/android/jniLibs/<abi>/`.

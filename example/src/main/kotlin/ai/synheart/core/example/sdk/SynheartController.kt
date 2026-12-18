@@ -1236,7 +1236,7 @@ class SynheartController : ViewModel() {
 
     /**
      * Score a night the person reports (bedtime and wake time), the way a host
-     * runs its nightly loop on runtime 0.45+:
+     * runs its nightly loop on runtime 0.50+:
      *
      *   1. read the Sleep baselines — the last refresh built them from the
      *      dates before today, so tonight is never in its own baseline;

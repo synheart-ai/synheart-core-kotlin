@@ -52,9 +52,9 @@ data class BaselinesSnapshot(
     val latestReadinessScore: ReadinessScoreResult? = null,
 
     /**
-     * Path-B 7-night rolling-window scores in attach order
-     * (oldest → newest), read directly from the longitudinal snapshot.
-     * Updates the moment a score is attached, so consumers can show
+     * Path-B 7-night rolling-window scores, one per night in wake-day
+     * order (oldest → newest); nights cached without a day come first.
+     * Updates the moment a score is cached, so consumers can show
      * "N/7 nights logged" + median without waiting for an HSI window
      * to close. Empty until first ingest.
      */
