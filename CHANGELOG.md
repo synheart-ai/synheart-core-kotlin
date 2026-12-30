@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-30
+
+Requires runtime 0.50.0 or newer, as 0.9.0 does; written against 0.51.0.
+
 ### Added
 
 - `CloudConfig.dataHostUrl`: an optional origin for data calls when a
