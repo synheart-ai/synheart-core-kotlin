@@ -316,7 +316,7 @@ class SynheartController : ViewModel() {
                 (Synheart.isActivated(SynheartFeature.PHONE_CONTEXT) && c.phoneContext)
         }
 
-    /** Sync space and sharing between devices; see the Space tab. */
+    /** Sync space and sharing between devices; see the Sync tab. */
     val space = SpaceController(viewModelScope)
 
     // ── Credential audit ───────────────────────────────────────────────────

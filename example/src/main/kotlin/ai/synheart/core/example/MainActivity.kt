@@ -5,7 +5,7 @@ import ai.synheart.core.example.screens.DiagnosticsScreen
 import ai.synheart.core.example.screens.HostScreen
 import ai.synheart.core.example.screens.SessionScreen
 import ai.synheart.core.example.screens.SetupScreen
-import ai.synheart.core.example.screens.SpaceScreen
+import ai.synheart.core.example.screens.SyncScreen
 import ai.synheart.core.example.sdk.SynheartController
 import android.os.Bundle
 import android.view.MotionEvent
@@ -61,7 +61,7 @@ import kotlinx.coroutines.launch
  *   Session     → start collection, watch HSI arrive
  *   Host        → what the host has to keep DOING once a session is live:
  *                 the tick loop, rest declaration, snapshots, daily loop
- *   Space       → share HSI between a person's devices
+ *   Sync        → share HSI between a person's devices
  *   Runtime     → native runtime health
  *
  * The Host tab is the one that is easy to skip and shouldn't be. Everything
@@ -164,7 +164,7 @@ private val TABS = listOf(
     Tab("Consent", Icons.Outlined.PrivacyTip, Icons.Filled.PrivacyTip),
     Tab("Session", Icons.Outlined.PlayCircleOutline, Icons.Filled.PlayCircle),
     Tab("Host", Icons.Outlined.SettingsInputAntenna, Icons.Filled.SettingsInputAntenna),
-    Tab("Space", Icons.Outlined.Devices, Icons.Filled.Devices),
+    Tab("Sync", Icons.Outlined.Devices, Icons.Filled.Devices),
     Tab("Runtime", Icons.Outlined.MonitorHeart, Icons.Filled.MonitorHeart),
 )
 
@@ -228,7 +228,7 @@ private fun HomeShell(c: SynheartController) {
             1 -> ConsentScreen(c, padding)
             2 -> SessionScreen(c, padding)
             3 -> HostScreen(c, padding)
-            4 -> SpaceScreen(c, padding)
+            4 -> SyncScreen(c, padding)
             else -> DiagnosticsScreen(c, padding)
         }
     }

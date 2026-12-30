@@ -99,7 +99,7 @@ src/main/kotlin/ai/synheart/core/example/
     SetupScreen.kt                config + initialize
     ConsentScreen.kt              runtime editable-form consent flow
     SessionScreen.kt              start/stop, live HSI, signal sources
-    SpaceScreen.kt                create or join a space, share, per-device timeline
+    SyncScreen.kt                 create or join a space, share, per-device timeline
     DiagnosticsScreen.kt          runtime version, native symbol audit, daily scores
   ui/Ui.kt                        shared building blocks
   SimpleExample.kt                minimal standalone snippet

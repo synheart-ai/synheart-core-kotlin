@@ -41,7 +41,7 @@ import java.util.Locale
 /** Create or join a sync space, then share HSI between its devices. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SpaceScreen(c: SynheartController, padding: PaddingValues) {
+fun SyncScreen(c: SynheartController, padding: PaddingValues) {
     val space = c.space
     val context = LocalContext.current
     var code by rememberSaveable { mutableStateOf("") }
@@ -51,7 +51,7 @@ fun SpaceScreen(c: SynheartController, padding: PaddingValues) {
     LaunchedEffect(Unit) { space.open() }
 
     Column(Modifier.padding(padding)) {
-        TopAppBar(title = { Text("Space") })
+        TopAppBar(title = { Text("Sync") })
         LazyColumn(Modifier.fillMaxWidth().padding(16.dp)) {
             space.error?.let { item { ErrorBanner(it) } }
 
