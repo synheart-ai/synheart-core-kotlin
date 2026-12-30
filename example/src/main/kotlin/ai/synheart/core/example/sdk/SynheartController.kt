@@ -147,6 +147,12 @@ class SynheartController : ViewModel() {
         val authUrl: String = BuildConfig.SYNHEART_AUTH_URL
 
         /**
+         * Optional regional origin for data calls. Empty for a project whose
+         * data lives on [baseUrl]; see `CloudConfig.dataHostUrl`.
+         */
+        val dataUrl: String = BuildConfig.SYNHEART_DATA_URL
+
+        /**
          * Attestation is possible. Every registration trigger in the SDK keys
          * off `DeviceAuthConfig`; none of them consults the cloud config.
          *
@@ -525,6 +531,7 @@ class SynheartController : ViewModel() {
                 subjectId = subjectId.orEmpty(),
                 instanceId = deviceId.orEmpty(),
                 orgId = orgId,
+                dataHostUrl = dataUrl.ifEmpty { null },
             )
         } else {
             null

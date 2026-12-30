@@ -513,6 +513,9 @@ private fun ConfigListing(c: SynheartController) {
             add("    subjectId = \"$subject\",")
             add("    instanceId = \"$device\",")
             add("    orgId = \"${SynheartController.orgId}\",")
+            if (SynheartController.dataUrl.isNotEmpty()) {
+                add("    dataHostUrl = \"${SynheartController.dataUrl}\",")
+            }
             add("  ),")
         } else {
             add("")

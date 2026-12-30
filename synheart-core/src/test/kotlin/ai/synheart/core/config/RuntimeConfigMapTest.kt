@@ -177,4 +177,38 @@ class RuntimeConfigMapTest {
         assertEquals("https://s.example.com", map.getJSONObject("sync").getString("base_url"))
         assertTrue(map.getJSONObject("privacy").getBoolean("allow_research"))
     }
+
+    // ── regional data host ───────────────────────────────────────────────
+
+    private fun regional(dataHost: String?) = SynheartConfig(
+        appId = "com.example.app",
+        subjectId = "usr_abc",
+        sync = SyncConfig(baseUrl = "https://api.example.com"),
+        cloudConfig = CloudConfig(
+            subjectId = "usr_abc",
+            instanceId = "inst_1",
+            orgId = "org_123",
+            dataHostUrl = dataHost,
+        ),
+    )
+
+    @Test
+    fun `a regional data host takes data calls and leaves the rest on the main origin`() {
+        for (host in listOf("https://data.example.com/", " https://data.example.com// ")) {
+            val map = buildRuntimeConfigMap(regional(host))
+            val enterprise = map.getJSONObject("enterprise")
+            assertEquals("https://data.example.com", enterprise.getString("cloud_url"))
+            assertEquals(1, enterprise.length())
+            // Device auth, consent and platform calls resolve from api_base_url.
+            assertEquals("https://api.example.com", map.getString("api_base_url"))
+        }
+    }
+
+    @Test
+    fun `the regional data host is omitted when unset or blank`() {
+        for (host in listOf(null, "", "  ", "/")) {
+            assertFalse(buildRuntimeConfigMap(regional(host)).has("enterprise"))
+        }
+        assertFalse(buildRuntimeConfigMap(localOnly()).has("enterprise"))
+    }
 }

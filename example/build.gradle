@@ -67,6 +67,8 @@ android {
         // NOT to the runtime's own default — so a file that names only base_url
         // still sends registration, consent and ingest to the same host.
         buildConfigField 'String', 'SYNHEART_AUTH_URL', "\"${credString('auth_url')}\""
+        // Optional regional origin for data calls. Empty keeps every call on base_url.
+        buildConfigField 'String', 'SYNHEART_DATA_URL', "\"${credString('data_url')}\""
         buildConfigField 'String', 'SYNHEART_PACKAGE_NAME', "\"${credString('package_name')}\""
 
         // Read but NOT consumed by the SDK — the runtime config carries app_id

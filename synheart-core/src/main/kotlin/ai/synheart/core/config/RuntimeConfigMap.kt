@@ -40,6 +40,10 @@ private fun resolveApiBaseUrl(config: SynheartConfig): String =
 fun apiBaseUrlConfigured(config: SynheartConfig): Boolean =
     resolveApiBaseUrl(config).isNotEmpty()
 
+/** The regional data origin without a trailing slash, or null when none is set. */
+private fun resolveDataHostUrl(config: SynheartConfig): String? =
+    config.cloudConfig?.dataHostUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+
 /** Build the runtime config object for [config], optionally rooted at [dataDir]. */
 fun buildRuntimeConfigMap(config: SynheartConfig, dataDir: String? = null): JSONObject {
     val orgId = config.cloudConfig?.orgId.orEmpty()
@@ -106,6 +110,13 @@ fun buildRuntimeConfigMap(config: SynheartConfig, dataDir: String? = null): JSON
                 put("base_url", config.sync.baseUrl)
             },
         )
+        // Data calls for a project whose data lives in another region. The runtime
+        // sends ingest and HSI reads to `enterprise.cloud_url` and keeps device
+        // auth, consent and platform calls on `api_base_url`. Omitted when unset,
+        // so a single-region app sends exactly what it sent before.
+        resolveDataHostUrl(config)?.let {
+            put("enterprise", JSONObject().put("cloud_url", it))
+        }
         put("privacy", JSONObject().put("allow_research", config.privacy.allowResearch))
 
         config.windowMs?.takeIf { it > 0 }?.let { put("window_ms", it) }

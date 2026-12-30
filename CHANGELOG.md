@@ -5,6 +5,17 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `CloudConfig.dataHostUrl`: an optional origin for data calls when a
+  project's data lives in another region. Uploads (HSI, lab sessions, lab
+  metadata) and HSI window reads go there; device registration, consent and
+  platform calls stay on the main API origin. It reaches the runtime as
+  `enterprise.cloud_url`, with trailing slashes trimmed. Leave it null for a
+  single-region project: the runtime config is then unchanged.
+
 ## [0.9.0] - 2026-12-18
 
 Requires runtime 0.50.0 or newer; written against 0.51.0. Install it with
