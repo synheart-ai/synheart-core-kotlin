@@ -2,7 +2,6 @@ package ai.synheart.core.modules.syni
 
 import ai.synheart.core.Synheart
 import ai.synheart.core.SynheartLogger
-import ai.synheart.core.models.HSIAxisValue
 import ai.synheart.core.models.HSIState
 import ai.synheart.core.storage.SessionRecord
 import org.json.JSONObject
@@ -12,8 +11,10 @@ import java.time.Instant
  * Builds the HSI-context payload that conditions Syni inference.
  *
  * This is the SDK's half of the Syni HSI contract: it gathers live HSI plus
- * stored session history and projects them into the reduced shape the Syni
- * runtime expects (`current` = a state snapshot, `history` = state history).
+ * stored session history into the shape the Syni runtime expects: `current`
+ * is the latest HSI payload exactly as core-runtime emitted it, and `history`
+ * is the state-history digest. syni-runtime 0.8.0 (C ABI 2.0) refuses the old
+ * `{focus, capacity, arousal}` snapshot in `current`.
  *
  * Layering: the SDK *gathers* state; the runtime's prompt builder *renders* it
  * into conditioning text. Keep the keys here in sync with the runtime structs.
@@ -27,10 +28,18 @@ import java.time.Instant
  * app with no sessions and no live HSI yields null — no context at all.
  */
 class SyniContextBuilder(
-    private val liveState: () -> HSIState? = { Synheart.currentHSIState },
+    /**
+     * Ignored. Syni needs the full HSI payload, which a parsed [HSIState]
+     * cannot give back; pass [livePayload] instead. Kept so existing callers
+     * still compile.
+     */
+    @Suppress("UNUSED_PARAMETER", "unused")
+    liveState: (() -> HSIState?)? = null,
     private val listSessions: () -> List<SessionRecord> = { Synheart.listSessions() },
     private val sessionSummary: (String) -> JSONObject? = { Synheart.getSessionSummary(it) },
     private val hsiWindows: (String) -> List<JSONObject> = { Synheart.getHSIWindows(it) },
+    /** The latest HSI payload as the runtime emitted it ([Synheart.currentHSIPayload]). */
+    private val livePayload: () -> JSONObject? = { Synheart.currentHSIPayload },
 ) {
 
     /**
@@ -55,7 +64,7 @@ class SyniContextBuilder(
 
         val ctx = JSONObject().put("surface", surface)
 
-        snapshotFromHsi(liveState())?.let { ctx.put("current", it) }
+        currentPayload(livePayload())?.let { ctx.put("current", it) }
         buildHistory()?.let { ctx.put("history", it) }
 
         // `surface` alone isn't worth shipping — only return context when
@@ -83,32 +92,16 @@ class SyniContextBuilder(
     // ------------------------------------------------------------------ //
 
     /**
-     * Project a live [HSIState] into the runtime's state-snapshot shape.
-     * Returns null when no axis carries a reading.
+     * The latest HSI payload as `current`, or null when there is none or it
+     * carries no axes. Sent as core-runtime emitted it: the runtime describes
+     * every confident reading in it, and syni-runtime 0.8.0 refuses anything
+     * else in this field.
      */
-    private fun snapshotFromHsi(state: HSIState?): JSONObject? {
-        if (state == null) return null
-        val axes = state.hsi
-        val snapshot = JSONObject()
-
-        fun put(key: String, axis: HSIAxisValue?) {
-            if (axis == null) return
-            snapshot.put(
-                key,
-                JSONObject().put("value", axis.value).put("confidence", axis.confidence),
-            )
-        }
-
-        put("focus", axes.focus)
-        put("capacity", axes.capacity)
-        put("arousal", axes.arousal)
-
-        if (snapshot.length() == 0) return null
-        snapshot.put(
-            "observed_at_utc",
-            Instant.ofEpochMilli(state.timestampMs).toString(),
-        )
-        return snapshot
+    private fun currentPayload(payload: JSONObject?): JSONObject? {
+        if (payload == null) return null
+        val axes = payload.optJSONObject("axes") ?: return null
+        if (axes.length() == 0) return null
+        return payload
     }
 
     // ------------------------------------------------------------------ //

@@ -32,6 +32,36 @@ class BehaviorEventInputTest {
     }
 
     @Test
+    fun `typing emits the personal-baseline inputs under the engine keys`() {
+        // core-runtime reads these four by name for `keyboard.press_per_active_min`,
+        // `keyboard.iki_median_ms` and `keyboard.hold_median_ms`; a rename leaves
+        // those baselines empty with no error.
+        val json = TypingSessionData(
+            activeTypingSec = 6.4,
+            keysPerActiveMin = 215.6,
+            ikiMedianMs = 182.0,
+            holdMedianMs = 95.0,
+        ).toJson()
+
+        assertEquals(
+            setOf("active_typing_sec", "keys_per_active_min", "iki_median_ms", "hold_median_ms"),
+            json.keys().asSequence().toSet(),
+        )
+        assertEquals(6.4, json.getDouble("active_typing_sec"), 0.0)
+        assertEquals(215.6, json.getDouble("keys_per_active_min"), 0.0)
+        assertEquals(182.0, json.getDouble("iki_median_ms"), 0.0)
+        assertEquals(95.0, json.getDouble("hold_median_ms"), 0.0)
+    }
+
+    @Test
+    fun `typing leaves the baseline inputs out when unset`() {
+        val json = TypingSessionData(typingTapCount = 3).toJson()
+        for (key in listOf("active_typing_sec", "keys_per_active_min", "iki_median_ms", "hold_median_ms")) {
+            assertFalse(key, json.has(key))
+        }
+    }
+
+    @Test
     fun `touch forwards only the fields it was given`() {
         val partial = BehaviorEventInput.touch(ts, durationMs = 120).toJson().getJSONObject("data")
         assertEquals(120, partial.getInt("duration_ms"))

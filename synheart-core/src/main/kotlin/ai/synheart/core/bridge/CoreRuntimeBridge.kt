@@ -691,6 +691,12 @@ class CoreRuntimeBridge private constructor(private var handle: Pointer?) {
             "drainDailySnapshots" to hasSymbol("synheart_core_drain_daily_snapshots"),
             "pushWristAccel" to hasSymbol("synheart_core_push_wrist_accel"),
             "pushWornAccel" to hasSymbol("synheart_core_push_worn_accel"),
+            "setKeyAgreementCallback" to hasSymbol("synheart_core_sdk_set_key_agreement_callback"),
+            "spaceTimeline" to hasSymbol("synheart_core_space_timeline"),
+            "spaceSetSharing" to hasSymbol("synheart_core_space_set_sharing"),
+            "spaceSyncNow" to hasSymbol("synheart_core_space_sync_now"),
+            "spaceInsights" to hasSymbol("synheart_core_space_insights"),
+            "spaceTimelineBackfill" to hasSymbol("synheart_core_space_timeline_backfill"),
         )
 
     /** Whether the loaded runtime can take rich behavior events at all. */
@@ -1058,12 +1064,67 @@ class CoreRuntimeBridge private constructor(private var handle: Pointer?) {
     // Device auth (crypto + storage callbacks + registration)            //
     // ------------------------------------------------------------------ //
 
-    /** Hand the runtime its Keystore-backed crypto callbacks. 0 on success, -2 if absent. */
-    fun setSdkCryptoCallbacks(): Int = soft("sdk_set_crypto_callbacks", -2) {
-        lib.synheart_core_sdk_set_crypto_callbacks(
+    /**
+     * Hand the runtime its Keystore-backed crypto callbacks. 0 on success, -2
+     * if absent.
+     *
+     * On success the space-sharing key-agreement callback is registered right
+     * after, every time: the runtime wants it after the crypto callbacks and
+     * again whenever those are set. See [keyAgreementAttached].
+     */
+    fun setSdkCryptoCallbacks(): Int {
+        val rc = soft("sdk_set_crypto_callbacks", -2) {
+            lib.synheart_core_sdk_set_crypto_callbacks(
+                requireHandle(),
+                DeviceAuthCallbacks.cryptoStruct.pointer,
+            )
+        }
+        keyAgreementAttached = rc == 0 && installKeyAgreementCallback()
+        return rc
+    }
+
+    /**
+     * Whether the space-sharing key-agreement callback is registered with the
+     * runtime: set by the last [setSdkCryptoCallbacks]. False on a runtime
+     * before 0.47.0, on Android below 12 (Keystore has no key agreement), or
+     * when the runtime refused it. Only space sharing needs it.
+     */
+    @Volatile
+    var keyAgreementAttached: Boolean = false
+        private set
+
+    /**
+     * Register the P-256 key-agreement callback for space sharing
+     * (`synheart_core_sdk_set_key_agreement_callback`, C ABI 4.3). Must follow
+     * [setSdkCryptoCallbacks]; that call already does it.
+     *
+     * Returns `0` on success, `-2` when the runtime predates the call, else
+     * the runtime's code.
+     */
+    fun setKeyAgreementCallback(): Int = soft("sdk_set_key_agreement_callback", -2) {
+        lib.synheart_core_sdk_set_key_agreement_callback(
             requireHandle(),
-            DeviceAuthCallbacks.cryptoStruct.pointer,
+            DeviceAuthCallbacks.keyAgreement,
         )
+    }
+
+    private fun installKeyAgreementCallback(): Boolean {
+        if (!DeviceAuthCrypto.keyAgreementSupported) {
+            SynheartLogger.log(
+                "[Synheart] key agreement needs Android 12+; space sharing is unavailable " +
+                    "on this device",
+            )
+            return false
+        }
+        val rc = setKeyAgreementCallback()
+        if (rc == -2) return false // runtime before 0.47.0: no space sharing.
+        if (rc != 0) {
+            SynheartLogger.log(
+                "[Synheart] synheart_core_sdk_set_key_agreement_callback failed: $rc",
+            )
+            return false
+        }
+        return true
     }
 
     /** Hand the runtime its EncryptedSharedPreferences-backed storage callbacks. 0 ok, -2 absent. */
@@ -1364,6 +1425,97 @@ class CoreRuntimeBridge private constructor(private var handle: Pointer?) {
     fun syncClearLocalSpace(): JSONObject? = soft("sync_clear_local_space", null) {
         syncEnvelope(readAndFreeString(lib.synheart_core_sync_clear_local_space(requireHandle())))
     }
+
+    // ------------------------------------------------------------------ //
+    // Space sharing, timeline (runtime 0.47.0) and insights (0.49.0)     //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * Whether the loaded runtime has space sharing and the space timeline
+     * (core-runtime 0.47.0, C ABI 4.3).
+     */
+    val spaceSharingAvailable: Boolean
+        get() = hasSymbol("synheart_core_space_timeline") &&
+            hasSymbol("synheart_core_space_set_sharing") &&
+            hasSymbol("synheart_core_space_sync_now")
+
+    /**
+     * Whether the loaded runtime has space insights and the timeline backfill
+     * (core-runtime 0.49.0, C ABI 4.5).
+     */
+    val spaceInsightsAvailable: Boolean
+        get() = hasSymbol("synheart_core_space_insights") &&
+            hasSymbol("synheart_core_space_timeline_backfill")
+
+    /**
+     * Per-device HSI buckets for charts (`synheart_core_space_timeline`).
+     * [queryJson] is `{from_ms, to_ms, origins?, members?, max_points?}`. Local
+     * only. Returns the envelope's `data` (`{tier, bucket_ms, point, series}`),
+     * null when the runtime predates the call.
+     *
+     * @throws SyncNativeException on a runtime failure.
+     */
+    fun spaceTimeline(queryJson: String): JSONObject? = soft("space_timeline", null) {
+        syncEnvelope(readAndFreeString(lib.synheart_core_space_timeline(requireHandle(), queryJson)))
+    }
+
+    /**
+     * Turns HSI sharing with the other devices in the sync space on or off
+     * (`synheart_core_space_set_sharing`). Not remembered across launches.
+     * Returns `{sharing: bool}`, null when the runtime predates the call.
+     * Blocks: call off the main thread.
+     *
+     * @throws SyncNativeException with the first unmet condition
+     *   (`CONFIGURATION_MISSING`, `DEVICE_REGISTRATION_REQUIRED`, …).
+     */
+    fun spaceSetSharing(enabled: Boolean): JSONObject? = soft("space_set_sharing", null) {
+        syncEnvelope(
+            readAndFreeString(
+                lib.synheart_core_space_set_sharing(requireHandle(), if (enabled) 1 else 0),
+            ),
+        )
+    }
+
+    /**
+     * Runs sharing now rather than at its next minute
+     * (`synheart_core_space_sync_now`); returns at once. Null when the runtime
+     * predates the call.
+     *
+     * @throws SyncNativeException (`CONFIGURATION_MISSING` while sharing is off).
+     */
+    fun spaceSyncNow(): JSONObject? = soft("space_sync_now", null) {
+        syncEnvelope(readAndFreeString(lib.synheart_core_space_sync_now(requireHandle())))
+    }
+
+    /**
+     * Ranked facts about a period across the space's devices
+     * (`synheart_core_space_insights`). Holds the runtime lock for tens of
+     * milliseconds or more: call off the main thread. Returns the envelope's
+     * `data` (`{period, counted_days, facts}`), null when the runtime predates
+     * the call.
+     *
+     * @throws SyncNativeException (`INVALID_ARGUMENT`, `STORAGE_UNAVAILABLE`).
+     */
+    fun spaceInsights(queryJson: String): JSONObject? = soft("space_insights", null) {
+        syncEnvelope(readAndFreeString(lib.synheart_core_space_insights(requireHandle(), queryJson)))
+    }
+
+    /**
+     * Folds HSI documents the host kept into this device's timeline
+     * (`synheart_core_space_timeline_backfill`). [requestJson] is
+     * `{docs, replace?}`, at most 1000 documents. Call off the main thread.
+     * Returns `{folded, skipped}`, null when the runtime predates the call.
+     *
+     * @throws SyncNativeException on a runtime failure.
+     */
+    fun spaceTimelineBackfill(requestJson: String): JSONObject? =
+        soft("space_timeline_backfill", null) {
+            syncEnvelope(
+                readAndFreeString(
+                    lib.synheart_core_space_timeline_backfill(requireHandle(), requestJson),
+                ),
+            )
+        }
 
     // ------------------------------------------------------------------ //
     // SRM / Baselines                                                    //

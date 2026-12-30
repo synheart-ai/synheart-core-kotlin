@@ -187,6 +187,20 @@ handle rather than a targeted error — so initialization appears to succeed
 while nothing works. Pass no `CloudConfig` at all when you have no org id; the
 SDK then runs local-only.
 
+If the project's data lives in another region, also set `dataHostUrl`:
+
+```kotlin
+CloudConfig(
+    subjectId = subjectId,
+    orgId = orgId,
+    dataHostUrl = "https://data.example.com",
+)
+```
+
+Uploads and HSI window reads then go to that host. Device registration, consent
+and platform calls stay on the main origin from 3.2. Leave it null when the
+data lives on the main origin.
+
 ### 3.4 Keep populated files out of git
 
 The credential ids are not secrets, but they are organization-specific. Keep

@@ -15,7 +15,8 @@ import com.sun.jna.Structure
 /**
  * Host-provided device-auth callback tables the native runtime drives:
  *   1. Crypto callbacks  — Android Keystore P-256 keygen / ES256 signing via
- *      [DeviceAuthCrypto].
+ *      [DeviceAuthCrypto], plus the space-sharing key agreement
+ *      ([keyAgreement], P-256 ECDH, Android 12+).
  *   2. Secure-storage callbacks — EncryptedSharedPreferences, used by the
  *      runtime to persist consent tokens + device records.
  *
@@ -31,6 +32,11 @@ internal object DeviceAuthCallbacks {
     fun interface GetAttestationCb : Callback { fun callback(deviceId: Pointer?, hash: Pointer?, len: NativeLong): Pointer? }
     fun interface KeyExistsCb : Callback { fun callback(deviceId: Pointer?): Int }
     fun interface DeleteKeyCb : Callback { fun callback(deviceId: Pointer?): Int }
+
+    /** `int32_t agree(const char *alias, const uint8_t *peer, size_t peer_len, uint8_t *out)`. */
+    fun interface KeyAgreementCb : Callback {
+        fun callback(alias: Pointer?, peer: Pointer?, peerLen: NativeLong, out: Pointer?): Int
+    }
 
     fun interface StoreCb : Callback { fun callback(service: Pointer?, key: Pointer?, value: Pointer?): Int }
     fun interface LoadCb : Callback { fun callback(service: Pointer?, key: Pointer?): Pointer? }
@@ -103,6 +109,37 @@ internal object DeviceAuthCallbacks {
     }
     private val deleteKey = DeleteKeyCb { devId ->
         if (devId?.getString(0)?.let(DeviceAuthCrypto::deleteKey) == true) 0 else 1
+    }
+
+    /**
+     * P-256 ECDH for space sharing, registered with
+     * `synheart_core_sdk_set_key_agreement_callback` right after the crypto
+     * callbacks. Writes the 32-byte shared secret to `out` and returns 0;
+     * returns 1 on any failure (a peer that is not 65 bytes, no such key,
+     * Android below 12). Never throws back into native code.
+     */
+    val keyAgreement = KeyAgreementCb { alias, peer, peerLen, out ->
+        try {
+            val id = alias?.getString(0) ?: return@KeyAgreementCb 1
+            if (peer == null || out == null ||
+                peerLen.toLong() != SpaceKeyAgreement.UNCOMPRESSED_POINT_LEN.toLong()
+            ) {
+                return@KeyAgreementCb 1
+            }
+            val secret = DeviceAuthCrypto.agree(
+                id,
+                peer.getByteArray(0, SpaceKeyAgreement.UNCOMPRESSED_POINT_LEN),
+            ) ?: return@KeyAgreementCb 1
+            if (secret.size != SpaceKeyAgreement.SHARED_SECRET_LEN) return@KeyAgreementCb 1
+            out.write(0, secret, 0, secret.size)
+            secret.fill(0)
+            0
+        } catch (t: Throwable) {
+            SynheartLogger.log(
+                "[DeviceAuthCallbacks] key_agreement failed: ${t::class.java.name}: ${t.message}",
+            )
+            1
+        }
     }
 
     /** Built once and retained; pass its pointer to `set_crypto_callbacks`. */

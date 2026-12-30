@@ -5,6 +5,7 @@ import ai.synheart.core.example.screens.DiagnosticsScreen
 import ai.synheart.core.example.screens.HostScreen
 import ai.synheart.core.example.screens.SessionScreen
 import ai.synheart.core.example.screens.SetupScreen
+import ai.synheart.core.example.screens.SyncScreen
 import ai.synheart.core.example.sdk.SynheartController
 import android.os.Bundle
 import android.view.MotionEvent
@@ -12,11 +13,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.SettingsInputAntenna
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.PrivacyTip
@@ -50,7 +53,7 @@ import kotlinx.coroutines.launch
 /**
  * Synheart Core SDK — reference example.
  *
- * Five tabs, one per step of the SDK lifecycle, in the order a host app
+ * Six tabs, one per step of the SDK lifecycle, in the order a host app
  * performs them:
  *
  *   Setup       → build a config and initialize
@@ -58,6 +61,7 @@ import kotlinx.coroutines.launch
  *   Session     → start collection, watch HSI arrive
  *   Host        → what the host has to keep DOING once a session is live:
  *                 the tick loop, rest declaration, snapshots, daily loop
+ *   Sync        → share HSI between a person's devices
  *   Runtime     → native runtime health
  *
  * The Host tab is the one that is easy to skip and shouldn't be. Everything
@@ -160,6 +164,7 @@ private val TABS = listOf(
     Tab("Consent", Icons.Outlined.PrivacyTip, Icons.Filled.PrivacyTip),
     Tab("Session", Icons.Outlined.PlayCircleOutline, Icons.Filled.PlayCircle),
     Tab("Host", Icons.Outlined.SettingsInputAntenna, Icons.Filled.SettingsInputAntenna),
+    Tab("Sync", Icons.Outlined.Devices, Icons.Filled.Devices),
     Tab("Runtime", Icons.Outlined.MonitorHeart, Icons.Filled.MonitorHeart),
 )
 
@@ -223,6 +228,7 @@ private fun HomeShell(c: SynheartController) {
             1 -> ConsentScreen(c, padding)
             2 -> SessionScreen(c, padding)
             3 -> HostScreen(c, padding)
+            4 -> SyncScreen(c, padding)
             else -> DiagnosticsScreen(c, padding)
         }
     }

@@ -93,21 +93,22 @@ fails manifest merge.
 src/main/kotlin/ai/synheart/core/example/
   MainActivity.kt                 app shell, tab navigation, touch capture
   sdk/
-    SynheartController.kt         THE ONLY FILE THAT CALLS THE SDK
+    SynheartController.kt         the SDK lifecycle: config, consent, session, upload
+    SpaceController.kt            sync space and HSI sharing between devices
   screens/
     SetupScreen.kt                config + initialize
     ConsentScreen.kt              runtime editable-form consent flow
     SessionScreen.kt              start/stop, live HSI, signal sources
+    SyncScreen.kt                 create or join a space, share, per-device timeline
     DiagnosticsScreen.kt          runtime version, native symbol audit, daily scores
   ui/Ui.kt                        shared building blocks
   SimpleExample.kt                minimal standalone snippet
 ```
 
-Start with `sdk/SynheartController.kt`. No screen imports `ai.synheart.core.*`
-— they read state from the controller and call its methods, so the whole
-integration is one readable file.
+Start with `sdk/SynheartController.kt`. Screens read state from the controllers
+in `sdk/` and call their methods, so the integration stays out of the UI.
 
-The UI is Jetpack Compose; the four tabs mirror the lifecycle order.
+The UI is Jetpack Compose; the tabs mirror the lifecycle order.
 
 ## What it demonstrates
 

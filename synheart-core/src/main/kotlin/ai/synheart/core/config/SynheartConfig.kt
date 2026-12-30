@@ -426,7 +426,20 @@ data class CloudConfig(
     val batchSize: Int = 10,
     val uploadIntervalMs: Long = 300_000,
     val maxRetries: Int = 3,
-    val enableBacklog: Boolean = true
+    val enableBacklog: Boolean = true,
+    /**
+     * Origin for data calls when the project's data lives in another region,
+     * e.g. `https://data.example.com`.
+     *
+     * Uploads (HSI, lab sessions, lab metadata) and HSI window reads go here.
+     * Device registration, consent and platform calls stay on the main API
+     * origin ([SyncConfig.baseUrl]): regional hosts do not serve them.
+     *
+     * Leave null for a project whose data lives on the main origin; every call
+     * then goes there, as before. Sent to the runtime as
+     * `enterprise.cloud_url`.
+     */
+    val dataHostUrl: String? = null,
 )
 
 /**

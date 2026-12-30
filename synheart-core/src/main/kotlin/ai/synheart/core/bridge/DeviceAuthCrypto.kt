@@ -3,8 +3,17 @@ package ai.synheart.core.bridge
 import ai.synheart.auth.crypto.HardwareKeyManager
 import ai.synheart.auth.crypto.KeyManaging
 import ai.synheart.core.SynheartLogger
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.annotation.RequiresApi
 import java.math.BigInteger
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import javax.crypto.KeyAgreement
 
 /**
  * Device-auth crypto backed by the Android Keystore (via synheart-auth's
@@ -16,13 +25,27 @@ import java.math.BigInteger
  *
  * The keystore key is reused across calls within a registration flow (load or
  * create), matching the iOS Secure Enclave behaviour.
+ *
+ * Space sharing (core-runtime 0.47.0) adds a key-agreement key under the alias
+ * `<device_id>.space.agreement` ([SpaceKeyAgreement.isAgreementAlias]). An
+ * Android Keystore key is for signing or for agreement, never both, so that
+ * alias is kept here in the Keystore directly with `PURPOSE_AGREE_KEY`
+ * (Android 12 and later) rather than through [HardwareKeyManager], which makes
+ * signing keys only. Signing with it is refused; [agree] runs the ECDH.
  */
 internal object DeviceAuthCrypto {
 
     private val keyManager: KeyManaging by lazy { HardwareKeyManager.create() }
 
     /** Reuse-or-create the key and return its public-key coordinates JSON, or null. */
-    fun generateKeyJson(deviceId: String): String? = try {
+    fun generateKeyJson(deviceId: String): String? =
+        if (SpaceKeyAgreement.isAgreementAlias(deviceId)) {
+            generateAgreementKeyJson(deviceId)
+        } else {
+            generateSigningKeyJson(deviceId)
+        }
+
+    private fun generateSigningKeyJson(deviceId: String): String? = try {
         val pub = if (keyManager.hasKey(deviceId)) {
             keyManager.getPublicKey(deviceId) ?: keyManager.generateKeyPair(deviceId)
         } else {
@@ -56,6 +79,9 @@ internal object DeviceAuthCrypto {
 
     /** Sign `data` (SHA-256 then ES256) and return base64url of raw 64-byte `r||s`, or null. */
     fun signBase64Url(deviceId: String, data: ByteArray): String? = try {
+        require(!SpaceKeyAgreement.isAgreementAlias(deviceId)) {
+            "refusing to sign with the key-agreement key"
+        }
         // HardwareKeyManager.sign uses SHA256withECDSA (hash-then-sign) and
         // returns a DER signature; the runtime wants the raw compact form.
         val der = keyManager.sign(data, deviceId)
@@ -69,18 +95,127 @@ internal object DeviceAuthCrypto {
     }
 
     fun keyExists(deviceId: String): Boolean = try {
-        keyManager.hasKey(deviceId)
+        if (SpaceKeyAgreement.isAgreementAlias(deviceId)) {
+            keystore().containsAlias(agreementAlias(deviceId))
+        } else {
+            keyManager.hasKey(deviceId)
+        }
     } catch (e: Exception) {
         SynheartLogger.log("[DeviceAuthCrypto] keyExists failed: ${e.message}")
         false
     }
 
     fun deleteKey(deviceId: String): Boolean = try {
-        keyManager.deleteKey(deviceId)
+        if (SpaceKeyAgreement.isAgreementAlias(deviceId)) {
+            val ks = keystore()
+            val alias = agreementAlias(deviceId)
+            if (ks.containsAlias(alias)) ks.deleteEntry(alias)
+        } else {
+            keyManager.deleteKey(deviceId)
+        }
         true
     } catch (e: Exception) {
         SynheartLogger.log("[DeviceAuthCrypto] deleteKey failed: ${e.message}")
         false
+    }
+
+    // ---- Key agreement (space sharing) ------------------------------------ //
+
+    /**
+     * Whether this device can hold a key-agreement key: Keystore gained
+     * `PURPOSE_AGREE_KEY` in Android 12 (API 31). Below it the device cannot
+     * take part in space sharing, and the SDK does not register the callback.
+     */
+    val keyAgreementSupported: Boolean
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+
+    /** Keystore alias of the agreement key for [deviceId] (already ending `.space.agreement`). */
+    private fun agreementAlias(deviceId: String): String = "synheart_core_agreement_$deviceId"
+
+    private fun keystore(): KeyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+
+    /**
+     * Create a fresh P-256 Keystore key with `PURPOSE_AGREE_KEY` under
+     * [deviceId] and return its public-key coordinates JSON, or null (Android
+     * below 12, or a Keystore failure). Like the reference Android host, each
+     * call replaces the key under the alias.
+     */
+    private fun generateAgreementKeyJson(deviceId: String): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            SynheartLogger.log(
+                "[DeviceAuthCrypto] generateKey($deviceId): key agreement needs Android 12+ " +
+                    "(API ${Build.VERSION.SDK_INT}); space sharing is unavailable",
+            )
+            return null
+        }
+        return try {
+            val pub = createAgreementKey(agreementAlias(deviceId))
+            val x = base64Url(SpaceKeyAgreement.toFixed32(pub.w.affineX))
+            val y = base64Url(SpaceKeyAgreement.toFixed32(pub.w.affineY))
+            "{\"x\":\"$x\",\"y\":\"$y\"}"
+        } catch (e: Exception) {
+            SynheartLogger.log(
+                "[DeviceAuthCrypto] generateKey($deviceId) (agreement) failed: " +
+                    "${e::class.java.name}: ${e.message}",
+            )
+            null
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun createAgreementKey(alias: String): ECPublicKey {
+        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_AGREE_KEY)
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+            .build()
+        val kpg = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, KEYSTORE_PROVIDER)
+        kpg.initialize(spec)
+        return kpg.generateKeyPair().public as ECPublicKey
+    }
+
+    /**
+     * P-256 ECDH between the Keystore key under [deviceId] (a
+     * `*.space.agreement` key from [generateKeyJson]) and [peer], an
+     * uncompressed point (65 bytes, `0x04` first). Returns the 32-byte shared
+     * secret (the x coordinate), or null on any failure: Android below 12, a
+     * peer that is not a valid point, no such key. The private key never
+     * leaves the Keystore.
+     */
+    fun agree(deviceId: String, peer: ByteArray): ByteArray? {
+        if (!keyAgreementSupported) {
+            SynheartLogger.log(
+                "[DeviceAuthCrypto] keyAgreement($deviceId): needs Android 12+ (API ${Build.VERSION.SDK_INT})",
+            )
+            return null
+        }
+        if (!SpaceKeyAgreement.isAgreementAlias(deviceId)) {
+            SynheartLogger.log("[DeviceAuthCrypto] keyAgreement($deviceId): not an agreement key")
+            return null
+        }
+        return try {
+            val alias = agreementAlias(deviceId)
+            val entry = keystore().getEntry(alias, null) as? KeyStore.PrivateKeyEntry
+                ?: throw IllegalStateException("key not found: $alias")
+            val params = (entry.certificate.publicKey as ECPublicKey).params
+            val peerKey = SpaceKeyAgreement.peerPublicKey(peer, params)
+                ?: throw IllegalArgumentException(
+                    "peer is not an uncompressed P-256 point (len=${peer.size})",
+                )
+            val ka = KeyAgreement.getInstance("ECDH", KEYSTORE_PROVIDER)
+            ka.init(entry.privateKey)
+            ka.doPhase(peerKey, true)
+            val secret = ka.generateSecret()
+            check(secret.size == SpaceKeyAgreement.SHARED_SECRET_LEN) {
+                "shared secret is ${secret.size} bytes, not ${SpaceKeyAgreement.SHARED_SECRET_LEN}"
+            }
+            secret
+        } catch (e: Exception) {
+            SynheartLogger.log(
+                "[DeviceAuthCrypto] keyAgreement($deviceId) failed: ${e::class.java.name}: ${e.message}",
+            )
+            null
+        }
     }
 
     // ---- helpers --------------------------------------------------------- //
