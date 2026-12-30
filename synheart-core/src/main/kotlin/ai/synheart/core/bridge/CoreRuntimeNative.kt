@@ -589,6 +589,44 @@ interface CoreRuntimeNative : Library {
     fun synheart_core_sync_clear_local_space(handle: Pointer?): Pointer?
 
     // ------------------------------------------------------------------ //
+    // Space sharing and timeline (C ABI 4.3, runtime 0.47.0) and          //
+    // insights (C ABI 4.5, runtime 0.49.0). All optional: wrapped in      //
+    // `soft()` by the bridge, absent on an older runtime.                 //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * `char *synheart_core_space_timeline(handle, query_json)`: per-device HSI
+     * buckets for charts, as the sync envelope. Local only. Caller frees.
+     */
+    fun synheart_core_space_timeline(handle: Pointer?, query_json: String?): Pointer?
+
+    /**
+     * `char *synheart_core_space_set_sharing(handle, int enabled)`: turns HSI
+     * sharing with the sync space on or off; `{sharing}` under `data`. Caller frees.
+     */
+    fun synheart_core_space_set_sharing(handle: Pointer?, enabled: Int): Pointer?
+
+    /**
+     * `char *synheart_core_space_sync_now(handle)`: runs sharing now; returns at
+     * once with `{}` under `data`. Caller frees.
+     */
+    fun synheart_core_space_sync_now(handle: Pointer?): Pointer?
+
+    /**
+     * `char *synheart_core_space_insights(handle, query_json)`: ranked facts
+     * about a period across the space's devices (ABI 4.5). Holds the runtime
+     * lock for tens of milliseconds or more. Caller frees.
+     */
+    fun synheart_core_space_insights(handle: Pointer?, query_json: String?): Pointer?
+
+    /**
+     * `char *synheart_core_space_timeline_backfill(handle, request_json)`: folds
+     * HSI documents the host kept into this device's timeline (ABI 4.5).
+     * `{folded, skipped}` under `data`. Caller frees.
+     */
+    fun synheart_core_space_timeline_backfill(handle: Pointer?, request_json: String?): Pointer?
+
+    // ------------------------------------------------------------------ //
     // SRM / baselines                                                     //
     // ------------------------------------------------------------------ //
 
@@ -837,6 +875,15 @@ interface CoreRuntimeNative : Library {
 
     /** Hand the runtime a struct of Keystore-backed crypto callbacks. 0 on success. */
     fun synheart_core_sdk_set_crypto_callbacks(handle: Pointer?, callbacks: Pointer?): Int
+
+    /**
+     * Register the host's P-256 ECDH callback for space sharing (C ABI 4.3,
+     * runtime 0.47.0). Must follow [synheart_core_sdk_set_crypto_callbacks],
+     * and be repeated each time those are set. 0 on success, 1 on failure.
+     *
+     * `int32_t agree(const char *alias, const uint8_t *peer, size_t peer_len, uint8_t *out)`.
+     */
+    fun synheart_core_sdk_set_key_agreement_callback(handle: Pointer?, agree: Callback?): Int
 
     /** Hand the runtime its secure key-value storage callbacks. 0 on success. */
     fun synheart_core_set_storage_callbacks(

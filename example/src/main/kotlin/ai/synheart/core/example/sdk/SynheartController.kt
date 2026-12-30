@@ -9,6 +9,7 @@ import ai.synheart.core.config.BehaviorConfig
 import ai.synheart.core.config.ExtraHead
 import ai.synheart.core.config.ConsentConfig
 import ai.synheart.core.config.DeviceAuthConfig
+import ai.synheart.core.config.SyncConfig
 import ai.synheart.core.config.SynheartConfig
 import ai.synheart.core.config.SynheartFeature
 import ai.synheart.core.config.SynheartMode
@@ -315,6 +316,9 @@ class SynheartController : ViewModel() {
                 (Synheart.isActivated(SynheartFeature.PHONE_CONTEXT) && c.phoneContext)
         }
 
+    /** Sync space and sharing between devices; see the Space tab. */
+    val space = SpaceController(viewModelScope)
+
     // ── Credential audit ───────────────────────────────────────────────────
 
     /**
@@ -452,6 +456,10 @@ class SynheartController : ViewModel() {
             emitRawMotionSamples = true,
         ),
 
+        // Sync spaces and HSI sharing between devices. Needs the same credentials
+        // as upload; the person still has to create or join a space.
+        sync = SyncConfig(enabled = uploadConfigured, baseUrl = baseUrl),
+
         // §2 — the declarations that change engine output. Off unless the
         // Setup screen turns them on; the SDK declares device_class "auto"
         // regardless.
@@ -583,6 +591,7 @@ class SynheartController : ViewModel() {
                 refreshWatchStatus()
                 refreshAttestation()
                 pollAttestation()
+                space.restore(requireContext())
             } catch (e: Exception) {
                 // Configuration was rejected. SynheartCoreError messages name
                 // the field and the fix; anything else is reported verbatim
@@ -1584,6 +1593,7 @@ class SynheartController : ViewModel() {
         stopSession()
         runCatching { Synheart.dispose() }
         isInitialized = false
+        space.reset()
         attestationPoll?.cancel()
         attestationPoll = null
         refreshAttestation()

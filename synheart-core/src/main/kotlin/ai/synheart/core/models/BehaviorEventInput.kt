@@ -119,6 +119,29 @@ data class TypingSessionData(
     val typingEfficiency: Double? = null,
     val holdTimeMean: Double? = null,
     val latencyVariability: Double? = null,
+    /**
+     * Seconds of active typing in the window: the sum of the gaps between
+     * consecutive keys, each capped at 2 s, so a pause counts as 2 s of typing
+     * rather than as its whole length. With [keysPerActiveMin] it feeds the
+     * personal baseline's `keyboard.press_per_active_min`.
+     */
+    val activeTypingSec: Double? = null,
+    /**
+     * Keys per minute of active typing: keys × 60 / [activeTypingSec]. Leave it
+     * null when [activeTypingSec] is zero.
+     */
+    val keysPerActiveMin: Double? = null,
+    /**
+     * Median gap between consecutive keys, over gaps under 2 s, in ms. Send it
+     * only from 5 such gaps up. Feeds `keyboard.iki_median_ms`.
+     */
+    val ikiMedianMs: Double? = null,
+    /**
+     * Median key hold time (key down to key up) over holds of 10 ms to 2 s, in
+     * ms, from 5 holds up. Only for a host that sees key-up; feeds
+     * `keyboard.hold_median_ms`.
+     */
+    val holdMedianMs: Double? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         durationSec?.let { put("duration_sec", it) }
@@ -146,6 +169,10 @@ data class TypingSessionData(
         typingEfficiency?.let { put("typing_efficiency", it) }
         holdTimeMean?.let { put("hold_time_mean", it) }
         latencyVariability?.let { put("latency_variability", it) }
+        activeTypingSec?.let { put("active_typing_sec", it) }
+        keysPerActiveMin?.let { put("keys_per_active_min", it) }
+        ikiMedianMs?.let { put("iki_median_ms", it) }
+        holdMedianMs?.let { put("hold_median_ms", it) }
     }
 }
 

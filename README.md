@@ -553,6 +553,26 @@ directory, and attested device identity), use [`SynheartInstance`](#secondary-ru
 | `syncListDevices()` / `syncRevokeDevice(id)` / `syncLeaveSpace()` / `syncDeleteSpace()` | Membership |
 | `syncClearLocalSpace()` | Local escape hatch — stays available after revocation |
 
+### Space sharing and insights
+
+Devices in one sync space can share their HSI (runtime 0.47.0+) and the runtime
+finds facts across them (runtime 0.49.0+). Every call is optional: on an older
+runtime it returns null / false.
+
+| Method | Description |
+|--------|-------------|
+| `spaceSharingSupported` | Runtime has the space calls (0.47.0+) and the key-agreement callback is registered (Android 12+) |
+| `setSpaceSharing(enabled)` | Turn sharing with the other devices on or off → `Boolean?` (`suspend`); not remembered, call it at every launch; throws `SyncNativeException` with the first unmet condition |
+| `spaceSyncNow()` | Run the exchange now instead of at its next minute; returns at once |
+| `spaceTimeline(from, to, origins, members, maxPoints)` | One series per device, bucketed by minute, half hour or day → `SpaceTimeline`; local only, cheap on every redraw; an empty bucket is absent, not zero |
+| `spaceInsightsSupported` | Runtime has insights and the timeline backfill (0.49.0+) |
+| `spaceInsights(span, utcOffsetMin, lastDay, experiments, weights, maxFacts)` | Ranked facts about a day, week, month or now → `SpaceInsights` (`suspend`); `SpaceInsights.data` keeps the runtime's answer untouched; the query is checked first (`IllegalArgumentException`) |
+| `spaceTimelineBackfill(docs, replace)` | Fold up to 1000 HSI documents the host kept into this device's timeline → `SpaceTimelineBackfillResult(folded, skipped)` (`suspend`) |
+
+> The runtime ships no words for an insight: word each `SpaceInsightFact` from
+> its `kind` and `meaning`, and hedge it when `shouldHedge` is true (a `beta`
+> fact, or a usual on fewer than seven days).
+
 > Every `sync*` call throws `SyncNativeException` when the runtime returns a
 > failure envelope, so the reason survives instead of collapsing to a bare null.
 > Branch on `reason` (`unsupported`, `misconfigured`, `policy`, …), not just
@@ -620,6 +640,7 @@ directory, and attested device identity), use [`SynheartInstance`](#secondary-ru
 | `onHSIUpdate` | `Flow<String>` | HSI 1.3 JSON frames from the runtime |
 | `onStateUpdate` | `Flow<HSIState>` | Typed projection of `onHSIUpdate` |
 | `currentHSIState` | `HSIState?` | Latest typed state |
+| `currentHSIPayload` | `JSONObject?` | Latest HSI payload exactly as the runtime emitted it, decoded once per window (read-only); what Syni's `hsi.current` takes |
 | `currentState` | `String?` | Latest HSI JSON frame |
 | `currentConsent` | `ConsentSnapshot?` | Current consent state |
 | `wearSampleStream` | `Flow<WearSample>` | Raw wear samples |

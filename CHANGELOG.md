@@ -16,6 +16,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `enterprise.cloud_url`, with trailing slashes trimmed. Leave it null for a
   single-region project: the runtime config is then unchanged.
 
+### Added — HSI sharing across a sync space (runtime 0.47.0)
+- **`Synheart.spaceTimeline(from, to, origins, members, maxPoints)`** returns a
+  typed `SpaceTimeline`: one `SpaceTimelineSeries` per device in the sync
+  space, bucketed by minute, half hour or day (the finest that fits
+  `maxPoints`). It reads only the local database, so it is cheap on every
+  chart redraw. A bucket with no windows is absent, not zero.
+- **`Synheart.setSpaceSharing(enabled)`** (`suspend`) turns sharing with the
+  other devices on or off. The runtime doesn't remember it: call it at every
+  launch once sync is set up. It throws `SyncNativeException` with the first
+  unmet condition (`CONFIGURATION_MISSING`, `DEVICE_REGISTRATION_REQUIRED`, …).
+- **`Synheart.spaceSyncNow()`** runs the exchange now instead of at its next
+  minute, for foreground and sync pushes.
+- **`Synheart.spaceSharingSupported`** says whether this build can share:
+  runtime 0.47.0 or later, and the key-agreement callback registered.
+- **Key agreement for space sharing.** Every time the SDK sets the crypto
+  callbacks it now registers a P-256 ECDH callback with
+  `synheart_core_sdk_set_key_agreement_callback` right after them. The
+  runtime's `<device_id>.space.agreement` key is created in the Android
+  Keystore with `PURPOSE_AGREE_KEY`, and the shared secret is computed there;
+  the private key never leaves it. Keystore has key agreement from Android 12
+  (API 31): below it the callback is not registered and
+  `spaceSharingSupported` is false. Signing with the agreement key is refused.
+- `mobileHostAbiSupport` reports `setKeyAgreementCallback`, `spaceTimeline`,
+  `spaceSetSharing`, `spaceSyncNow`, `spaceInsights` and
+  `spaceTimelineBackfill`.
+
+### Added — insights across a person's devices (runtime 0.49.0)
+- **`Synheart.spaceInsights(span, utcOffsetMin, lastDay, experiments, weights, maxFacts)`**
+  (`suspend`, on `Dispatchers.IO`) returns a typed `SpaceInsights`: ranked
+  facts about a day, week, month or right now, across the devices of the sync
+  space, read from the local timeline. Each `SpaceInsightFact` carries the
+  runtime's `kind`, `member`, `scope`, `band`, `z`, `direction`, `maturity`,
+  `meaning`, `confidence`, `salience`, `evidence` and `detail`; the runtime
+  ships no words, so the host words each fact itself. `shouldHedge` is true for
+  a `beta` fact or a usual on fewer than seven days. `SpaceInsights.data` keeps
+  the answer exactly as the runtime returned it, for a consumer that takes it
+  untouched.
+- **`Synheart.spaceTimelineBackfill(docs, replace)`** (`suspend`) folds HSI
+  documents the host kept into this device's timeline, so comparisons work
+  from the first day. At most 1000 documents per call; returns
+  `SpaceTimelineBackfillResult(folded, skipped)`.
+- **`Synheart.spaceInsightsSupported`** says whether the loaded runtime has
+  both calls.
+- `spaceInsightsQuery(...)` builds the runtime query and throws
+  `IllegalArgumentException` for anything the runtime would refuse (an unknown
+  span, a `now` query with a last day or experiments, an offset outside ±840,
+  more than 16 experiments, a weight outside 0–2, `maxFacts` outside 1–50).
+
+### Added
+- **`Synheart.currentHSIPayload`**: the latest HSI payload exactly as the
+  runtime emitted it, decoded once per window and cached, or null before the
+  first window.
+- **`TypingSessionData`** gains `activeTypingSec`, `keysPerActiveMin`,
+  `ikiMedianMs` and `holdMedianMs`, sent as `active_typing_sec`,
+  `keys_per_active_min`, `iki_median_ms` and `hold_median_ms`. The runtime
+  already reads these from a typing event; without them a mobile host's
+  `keyboard.press_per_active_min`, `keyboard.iki_median_ms` and
+  `keyboard.hold_median_ms` baselines never receive a window and stay empty.
+  Compute them as the engine does from raw keys: active time is the sum of
+  inter-key gaps each capped at 2 s; keys per active minute is
+  keys × 60 / active seconds; the IKI median is over gaps under 2 s, from 5
+  such gaps up; the hold median is over holds of 10 ms to 2 s, from 5 up. All
+  optional; unset fields are left out, as before.
+
+### Changed
+
+- **Syni gets the full HSI payload as `hsi.current`.** syni-runtime 0.8.0
+  refuses the old `{focus, capacity, arousal}` snapshot there.
+  `SyniContextBuilder` takes a new `livePayload` (default
+  `Synheart.currentHSIPayload`) and sends it as `current`; a payload with no
+  axes is left out.
+
+### Deprecated
+- `SyniContextBuilder(liveState = …)` is ignored: a parsed `HSIState` can't
+  give back the full payload Syni needs. Pass `livePayload` instead.
+
 ## [0.9.0] - 2026-12-18
 
 Requires runtime 0.50.0 or newer; written against 0.51.0. Install it with
